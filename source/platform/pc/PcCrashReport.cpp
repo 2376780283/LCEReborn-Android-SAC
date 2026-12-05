@@ -9,6 +9,11 @@
 #include <string>
 #include <utility>
 #include <vector>
+#ifdef __ANDROID__
+#include <dlfcn.h>
+#include <unwind.h>
+#include <exception>
+#endif
 
 #include "platform/pc/Log.hpp"
 
@@ -52,6 +57,51 @@ fs::path& ReportRoot()
 }
 
 std::atomic<bool> sWriting(false);
+
+#ifdef __ANDROID__
+struct AndroidStack
+{
+    uintptr_t frames[kMaxFrames] = {};
+    int count = 0;
+};
+
+_Unwind_Reason_Code CaptureAndroidFrame(_Unwind_Context* context, void* argument)
+{
+    AndroidStack* stack = static_cast<AndroidStack*>(argument);
+    if (stack->count == kMaxFrames) return _URC_END_OF_STACK;
+    const uintptr_t pc = _Unwind_GetIP(context);
+    if (pc) stack->frames[stack->count++] = pc;
+    return _URC_NO_REASON;
+}
+
+// Captured before terminate calls abort so the original throw site remains visible.
+thread_local AndroidStack sTerminateStack;
+thread_local char sTerminateReason[1024] = {};
+
+void AndroidTerminate()
+{
+    _Unwind_Backtrace(CaptureAndroidFrame, &sTerminateStack);
+    const char* reason = "std::terminate without an active exception";
+#if defined(__cpp_exceptions)
+    try
+    {
+        if (std::current_exception()) std::rethrow_exception(std::current_exception());
+    }
+    catch (const std::exception& exception)
+    {
+        std::snprintf(sTerminateReason, sizeof(sTerminateReason), "Uncaught C++ exception: %s", exception.what());
+    }
+    catch (...)
+    {
+        reason = "Uncaught non-standard C++ exception";
+    }
+#else
+    if (std::current_exception()) reason = "Uncaught C++ exception (game built with exceptions disabled)";
+#endif
+    if (!sTerminateReason[0]) std::snprintf(sTerminateReason, sizeof(sTerminateReason), "%s", reason);
+    std::abort();
+}
+#endif
 
 std::string Timestamp(const char* format)
 {
@@ -348,7 +398,29 @@ std::string WriteReport(const char* reason)
     if (!dumped)
         report += "\nminidump.dmp could not be written.\n";
 #elif defined(__ANDROID__)
-    report += "(stack trace unavailable on Android)\n";
+    AndroidStack stack;
+    _Unwind_Backtrace(CaptureAndroidFrame, &stack);
+    auto appendAndroidStack = [&report](const AndroidStack& captured) {
+        for (int index = 0; index < captured.count; ++index)
+        {
+            Dl_info module = {};
+            const uintptr_t pc = captured.frames[index];
+            if (dladdr(reinterpret_cast<void*>(pc), &module) && module.dli_fbase)
+                report += Format("%3d pc %016llx %s (%s)\n", index,
+                                 static_cast<unsigned long long>(pc - reinterpret_cast<uintptr_t>(module.dli_fbase)),
+                                 module.dli_fname ? module.dli_fname : "?",
+                                 module.dli_sname ? module.dli_sname : "?");
+            else
+                report += Format("%3d pc %016llx ?\n", index, static_cast<unsigned long long>(pc));
+        }
+    };
+    if (sTerminateReason[0])
+    {
+        report += std::string(sTerminateReason) + "\n-- Stack before std::terminate --\n";
+        appendAndroidStack(sTerminateStack);
+        report += "\n-- Signal handler stack --\n";
+    }
+    appendAndroidStack(stack);
     report += "\n-- Threads --\n";
     AppendThreads(report, failingThread);
 #else
@@ -382,11 +454,23 @@ LONG WINAPI UnhandledException(EXCEPTION_POINTERS* exception)
 #else
 const int kCrashSignals[] = {SIGSEGV, SIGBUS, SIGFPE, SIGILL, SIGABRT, SIGTRAP};
 
-void CrashSignal(int signal, siginfo_t* info, void*)
+void CrashSignal(int signal, siginfo_t* info, void* context)
 {
     const std::string reason =
         Format("Signal %d (%s) at %p", signal, strsignal(signal), info != nullptr ? info->si_addr : nullptr);
     LOG_FATAL(sLog, "%s", reason.c_str());
+#if defined(__ANDROID__) && defined(__aarch64__)
+    // Preserve the interrupted instruction even if unwinding through the signal frame fails.
+    const ucontext_t* interrupted = static_cast<const ucontext_t*>(context);
+    if (interrupted)
+    {
+        const uintptr_t pc = interrupted->uc_mcontext.pc;
+        Dl_info module = {};
+        dladdr(reinterpret_cast<void*>(pc), &module);
+        LOG_FATAL(sLog, "Interrupted PC: %s + 0x%llx", module.dli_fname ? module.dli_fname : "?",
+                  static_cast<unsigned long long>(pc - reinterpret_cast<uintptr_t>(module.dli_fbase)));
+    }
+#endif
     WriteReport(reason.c_str());
     Log::Stop();
     struct sigaction fallback = {};
@@ -420,6 +504,9 @@ void PcCrashReport::Install(const std::string& logDirectory)
     SetUnhandledExceptionFilter(UnhandledException);
 #else
     InstallSignalHandlers();
+#ifdef __ANDROID__
+    std::set_terminate(AndroidTerminate);
+#endif
 #endif
 }
 

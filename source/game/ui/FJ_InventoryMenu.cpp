@@ -33,14 +33,21 @@ void FJ_InventoryMenu::InitEffectsGroup()
     {
         std::sprintf(name, "EffectsGroup.Effect%d", index + 1);
         m_effectNodes[index] = getChildByName(std::string(name));
-        m_effectNodes[index]->asFJ_MobEffect()->SetupEffectType(index + 2);
-        m_effectNodes[index]->setVisible(false);
         m_effectActive[index] = 0;
         m_effectRefreshed[index] = 0;
+        // Older archives contain 27 slots; newer effect panels add Effect28.
+        FJ_MobEffect* effect = m_effectNodes[index] ? m_effectNodes[index]->asFJ_MobEffect() : NULL;
+        if (effect == NULL)
+        {
+            m_effectNodes[index] = NULL;
+            continue;
+        }
+        effect->SetupEffectType(index + 2);
+        m_effectNodes[index]->setVisible(false);
     }
-    m_effectTopY = static_cast<int>(m_effectNodes[0]->getY());
-    m_effectNextY = static_cast<int>(m_effectNodes[1]->getY());
-    m_effectBottomY = static_cast<int>(m_effectNodes[6]->getY());
+    m_effectTopY = m_effectNodes[0] ? static_cast<int>(m_effectNodes[0]->getY()) : 0;
+    m_effectNextY = m_effectNodes[1] ? static_cast<int>(m_effectNodes[1]->getY()) : m_effectTopY;
+    m_effectBottomY = m_effectNodes[6] ? static_cast<int>(m_effectNodes[6]->getY()) : m_effectNextY;
 }
 
 void FJ_InventoryMenu::init(FJ_Event* event)
@@ -59,7 +66,7 @@ void FJ_InventoryMenu::init(FJ_Event* event)
     m_armorSlots[3] = feetSlot->getChildByName(std::string("Icon_Feet"))->asMovieClip();
     // Both layouts have a slot background. TU80 adds the shield silhouette above it.
     FJ_FuiNode* shieldSlot = mainPanel->getChildByName("ShieldSlot");
-    m_offhandSlotIcon = shieldSlot->getNumChildren() > 1 ? shieldSlot->getRenderNodeChildAt(1) : NULL;
+    m_offhandSlotIcon = shieldSlot && shieldSlot->getNumChildren() > 1 ? shieldSlot->getRenderNodeChildAt(1) : NULL;
 }
 
 void FJ_InventoryMenu::SetSafeZone(int top, int bottom, int left, int right)
@@ -143,9 +150,10 @@ void FJ_InventoryMenu::SetClassicCrafting(bool classicCrafting)
 
 void FJ_InventoryMenu::AddEffect(int effect, const std::wstring& name, int duration)
 {
-    if (effect != 0)
+    if (effect > 0 && effect < static_cast<int>(sizeof(s_effectSlots) / sizeof(s_effectSlots[0])))
     {
         const int slot = s_effectSlots[effect];
+        if (slot < 0 || slot >= 28 || m_effectNodes[slot] == NULL) return;
         m_effectNodes[slot]->asFJ_MobEffect()->Init(name, duration);
         m_effectNodes[slot]->setVisible(true);
         m_effectActive[slot] = 1;
@@ -161,7 +169,10 @@ unsigned int FJ_InventoryMenu::UpdateEffects(int count, int* effects)
     {
         for (int index = 0; index + 1 < count; index += 2)
         {
-            const int slot = s_effectSlots[effects[index]];
+            const int effect = effects[index];
+            if (effect <= 0 || effect >= static_cast<int>(sizeof(s_effectSlots) / sizeof(s_effectSlots[0]))) continue;
+            const int slot = s_effectSlots[effect];
+            if (slot < 0 || slot >= 28 || m_effectNodes[slot] == NULL) continue;
             const int duration = effects[index + 1];
             m_effectNodes[slot]->asFJ_MobEffect()->SetDuration(duration);
             changed = 1;

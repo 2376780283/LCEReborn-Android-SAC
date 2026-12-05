@@ -10,6 +10,9 @@
 #endif
 
 #include <SDL3/SDL.h>
+#ifdef __ANDROID__
+#include <jni.h>
+#endif
 
 #include <cmath>
 #include <cstdio>
@@ -789,6 +792,27 @@ void CInput::UpdateMouseCapture()
     bool desired = windowFocused && keyboardState == EKeyboardState_Idle
                    && errorViewerState == EErrorViewerState_None && KeyboardPlayer() >= 0 && !IsKeyboardInMenu();
     mouseLookEnabled = desired;
+#ifdef __ANDROID__
+    // Logical capture, rather than cursor visibility: menus may draw their own pointer.
+    // Optional host callback keeps the standalone SDL host working as well.
+    static int notifiedCapture = -1;
+    if (notifiedCapture != static_cast<int>(desired))
+    {
+        JNIEnv* env = static_cast<JNIEnv*>(SDL_GetAndroidJNIEnv());
+        if (env)
+        {
+            jclass host = env->FindClass("org/lcereborn/sdl/app/SDLActivity");
+            if (host)
+            {
+                jmethodID callback = env->GetStaticMethodID(host, "onLceMouseCaptureChanged", "(Z)V");
+                if (callback) env->CallStaticVoidMethod(host, callback, static_cast<jboolean>(desired));
+                env->DeleteLocalRef(host);
+            }
+            if (env->ExceptionCheck()) env->ExceptionClear();
+            notifiedCapture = static_cast<int>(desired);
+        }
+    }
+#endif
     bool showCursor = !desired && !(menuDrawsPointer && keyboardState == EKeyboardState_Idle)
                       && lastInputJoypad == kKeyboardJoypad;
     if (showCursor != cursorShown && (showCursor ? SDL_ShowCursor() : SDL_HideCursor()))

@@ -278,11 +278,14 @@ if(MSVC)
   target_compile_definitions(lce_png PRIVATE _CRT_SECURE_NO_WARNINGS)
 endif()
 
+# SourceApp uses an isolated SDL3 JNI namespace and a distinct library name.
+set(LCE_ANDROID_LIBRARY_NAME "main" CACHE STRING "Android client library output name (without lib/.so)")
+
 function(lce_add_program target main)
   if(ANDROID)
     add_library(${target} SHARED "${LCE_SOURCE}/platform/pc/${main}" $<TARGET_OBJECTS:lce_game>
                 $<TARGET_OBJECTS:lce_platform> $<TARGET_OBJECTS:lce_audio>)
-    set_target_properties(${target} PROPERTIES OUTPUT_NAME "main")
+    set_target_properties(${target} PROPERTIES OUTPUT_NAME "${LCE_ANDROID_LIBRARY_NAME}")
   else()
     add_executable(${target} "${LCE_SOURCE}/platform/pc/${main}" $<TARGET_OBJECTS:lce_game>
                    $<TARGET_OBJECTS:lce_platform> $<TARGET_OBJECTS:lce_audio>)
