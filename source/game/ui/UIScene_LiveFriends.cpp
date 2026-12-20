@@ -708,6 +708,7 @@ bool UIScene_LiveFriends::ReadSocial()
     const bool avatarsChanged = false;
 #endif
     if (!avatarsChanged && m_haveSnapshot && snapshot == m_snapshot) return false;
+    std::vector<Entry> previousFriends;
     for (int tab = 0; tab < eTab_Count; ++tab)
     {
         const unsigned int selected = m_lists[tab].getCurrentSelection();
@@ -715,7 +716,10 @@ bool UIScene_LiveFriends::ReadSocial()
         const unsigned int entryIndex = hasAddRow && selected > 0 ? selected - 1 : selected;
         m_selectedIds[tab] = !(hasAddRow && selected == 0) && entryIndex < m_entries[tab].size()
             ? m_entries[tab][entryIndex].id : 0;
-        m_entries[tab].clear();
+        if (m_inviteMode && tab == eTab_Friends)
+            previousFriends.swap(m_entries[tab]);
+        else
+            m_entries[tab].clear();
     }
     m_haveSnapshot = true;
     m_snapshot = snapshot;
@@ -742,7 +746,19 @@ bool UIScene_LiveFriends::ReadSocial()
         else if (entry.kind == 'R' || entry.kind == 'S') m_entries[eTab_Requests].push_back(entry);
         else if (entry.kind == 'I') m_entries[eTab_Invites].push_back(entry);
     }
-    return true;
+    if (!m_inviteMode || avatarsChanged) return true;
+
+    // Presence and invitation updates can leave every visible row unchanged.
+    const auto& friends = m_entries[eTab_Friends];
+    if (friends.size() != previousFriends.size()) return true;
+    for (size_t i = 0; i < friends.size(); ++i)
+    {
+        const Entry& before = previousFriends[i];
+        const Entry& after = friends[i];
+        if (before.id != after.id || before.revision != after.revision || EntryLabel(before) != EntryLabel(after))
+            return true;
+    }
+    return false;
 }
 
 void UIScene_LiveFriends::PollLive()
@@ -892,6 +908,7 @@ void UIScene_LiveFriends::PopulateLists()
     if (m_movie == NULL) return;
     for (int tab = 0; tab < eTab_Count; ++tab)
     {
+        if (m_inviteMode && tab != eTab_Friends) continue;
         m_lists[tab].clearList();
         if (tab == eTab_Friends && !m_inviteMode)
             m_lists[tab].AddNewItem(L"+  Add Friend", 0, std::wstring());
@@ -1154,8 +1171,7 @@ void UIScene_LiveFriends::handleInput(int playerId, int action, bool repeat, boo
     }
     else if (action == EControllerActions_MenuStart)
     {
-        ReadSocial();
-        PopulateLists();
+        if (ReadSocial()) PopulateLists();
         handled = true;
     }
     else if (action == EControllerActions_MenuX && (m_tab == eTab_Requests || m_tab == eTab_Invites))
