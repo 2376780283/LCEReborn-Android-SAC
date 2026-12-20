@@ -223,6 +223,12 @@ void UIScene_MainMenu::handleReload()
 #endif
 }
 
+// Preserve the stock texture's edge pixels when splitting a button row.
+static const float kSplitButtonEdgePx = 4.0f;
+static const int kSplitButtonOffsetPx = 0;
+static const int kSplitButtonGapTexels = 4;
+static const int kSplitRowGapTexels = 4;
+
 void UIScene_MainMenu::layoutLiveMenuButtons()
 {
 #if LCE_PLATFORM_PC || LCE_PLATFORM_WIIU
@@ -244,29 +250,36 @@ void UIScene_MainMenu::layoutLiveMenuButtons()
     // Packs used to be narrower than the regular rows, so its original width
     // cannot be used as the width of the split row. Anchor the two buttons to
     // the full-width Help & Options row instead.
-    const float left = std::floor(m_buttons[4].getXPos() + 0.5f);
-    const float fullWidth = std::floor(m_buttons[4].getWidth() + 0.5f);
-    const float gap = 4.0f;
-    const float combinedButtonWidth = std::max(2.0f, fullWidth - gap);
-    const float packsWidth = std::floor(combinedButtonWidth * 0.5f);
-    const float liveWidth = combinedButtonWidth - packsWidth;
-    const float rowGap = 5.0f;
-    const float rowY = std::floor(m_buttons[4].getYPos() + m_buttons[4].getHeight() + rowGap + 0.5f);
-    const float rowHeight = std::floor(m_buttons[5].getHeight() + 0.5f);
+    // Align to texture pixels, not FUI units: the stock art is scaled on screen.
+    const float texelPx = m_buttons[4].getFuiRenderNode()->getScaleX();
+    if (texelPx <= 0.0f)
+        return;
+    const float left = m_buttons[4].getXPos();
+    const int rowTexels = static_cast<int>(m_buttons[4].getWidth() / texelPx + 0.5f);
+    const int packsTexels = std::max(1, (rowTexels - kSplitButtonGapTexels) / 2);
+    const int liveTexels = std::max(1, rowTexels - kSplitButtonGapTexels - packsTexels);
+    const float packsWidth = packsTexels * texelPx;
+    const float liveWidth = liveTexels * texelPx;
+    const float gap = kSplitButtonGapTexels * texelPx;
+    const float rowGap = kSplitRowGapTexels * texelPx;
+    const float rowY = m_buttons[4].getYPos() + m_buttons[4].getHeight() + rowGap;
+    const float rowHeight = m_buttons[4].getHeight();
 
     packsNode->asFJ_Base()->ResizeObject(packsWidth, rowHeight);
     packsNode->setX(left);
     packsNode->setY(rowY);
+    m_buttons[5].getFuiRenderNode()->setPixelEdgeCrop(kSplitButtonEdgePx, static_cast<float>(kSplitButtonOffsetPx), texelPx);
     m_buttons[5].UpdateControl();
 
     liveNode->asFJ_Base()->ResizeObject(liveWidth, rowHeight);
     liveNode->setX(left + packsWidth + gap);
     liveNode->setY(rowY);
+    m_buttons[7].getFuiRenderNode()->setPixelEdgeCrop(kSplitButtonEdgePx, static_cast<float>(kSplitButtonOffsetPx), texelPx);
     m_buttons[7].UpdateControl();
 
     const float splitRowHeight = std::max(m_buttons[5].getHeight(), m_buttons[7].getHeight());
     fuiRenderNode* exitNode = m_buttons[6].getFuiRenderNode();
-    exitNode->setY(std::floor(rowY + splitRowHeight + rowGap + 0.5f));
+    exitNode->setY(rowY + splitRowHeight + rowGap);
     m_buttons[6].UpdateControl();
 
     // Enter the split row in its first column, as in the other menu grids.

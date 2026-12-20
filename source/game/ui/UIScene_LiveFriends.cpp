@@ -241,6 +241,11 @@ void UIScene_LiveFriends::tick()
     PollLive();
 }
 
+void UIScene_LiveFriends::render(int width, int height, C4JRender::eViewportType viewport)
+{
+    renderFitted(width, height, viewport);
+}
+
 bool UIScene_LiveFriends::handlesPointer()
 {
 #if LCE_PLATFORM_PC && !LCE_PLATFORM_SWITCH
@@ -260,14 +265,26 @@ bool UIScene_LiveFriends::HandleMouseInput()
     if (!g_pInput->GetMenuPointer(m_playerId, &pointerX, &pointerY))
         return false;
 
+    const unsigned int clicks = g_pInput->ConsumeMenuClicks(m_playerId);
+    const auto viewport = m_layer->getViewport();
     int offsetX = 0, offsetY = 0;
-    gConsoleUIController.GetViewportTouchOffset(m_layer->getViewport(), &offsetX, &offsetY);
-    const float x = pointerX * gConsoleUIController.getScreenWidth() / 1280.0f - offsetX;
-    const float y = pointerY * gConsoleUIController.getScreenHeight() / 720.0f - offsetY;
+    gConsoleUIController.GetViewportTouchOffset(viewport, &offsetX, &offsetY);
+    float x = pointerX * gConsoleUIController.getScreenWidth() / 1280.0f - offsetX;
+    float y = pointerY * gConsoleUIController.getScreenHeight() / 720.0f - offsetY;
+    if (viewport != C4JRender::eViewportType_FullScreen)
+    {
+        int width = 0, height = 0;
+        m_layer->getRenderDimensions(width, height);
+        if (width <= 0 || height <= 0 || m_stageWidth <= 0 || m_stageHeight <= 0 ||
+            x < 0.0f || y < 0.0f || x >= width || y >= height)
+            return false;
+        const auto fit = getViewportFit(width, height);
+        x = (x - fit.x) / fit.scale;
+        y = (y - fit.y) / fit.scale;
+    }
     const bool moved = x != m_lastPointerX || y != m_lastPointerY;
     m_lastPointerX = x;
     m_lastPointerY = y;
-    const unsigned int clicks = g_pInput->ConsumeMenuClicks(m_playerId);
     if ((clicks & C_4JInput::EPcMenuClick_Secondary) != 0)
     {
         navigateBack();
