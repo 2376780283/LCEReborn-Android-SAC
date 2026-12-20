@@ -195,6 +195,16 @@ void UIScene_MainMenu::proceedToScene(int, EUIScene scene)
     s_nextScene = scene;
 }
 
+#if LCE_PLATFORM_PC && !LCE_PLATFORM_SWITCH
+// The title screen belongs to no player account. Query global availability even when
+// returning from a friends scene while its per-account scope is still alive.
+static bool LiveMenuAvailable()
+{
+    PcLiveBridge::WorldScope world;
+    return PcLiveBridge::Enabled();
+}
+#endif
+
 void UIScene_MainMenu::handleReload()
 {
 #if LCE_PLATFORM_WIIU || LCE_PLATFORM_SWITCH
@@ -202,7 +212,7 @@ void UIScene_MainMenu::handleReload()
     layoutLiveMenuButtons();
 #else
 #if LCE_PLATFORM_PC && !LCE_PLATFORM_SWITCH
-    if (PcLiveBridge::Enabled())
+    if (LiveMenuAvailable())
     {
         m_buttons[7].setLabel(UIString(L"LCE Live"), false, false);
         layoutLiveMenuButtons();
@@ -217,7 +227,7 @@ void UIScene_MainMenu::layoutLiveMenuButtons()
 {
 #if LCE_PLATFORM_PC || LCE_PLATFORM_WIIU
 #if LCE_PLATFORM_PC && !LCE_PLATFORM_SWITCH
-    if (!PcLiveBridge::Enabled())
+    if (!LiveMenuAvailable())
         return;
 #endif
     if (m_buttons[5].getFuiRenderNode() == NULL
@@ -822,7 +832,7 @@ void UIScene_MainMenu::handlePress(int controlId, int)
     case 7:
     {
 #if LCE_PLATFORM_PC && !LCE_PLATFORM_SWITCH
-        if (PcLiveBridge::Enabled())
+        if (LiveMenuAvailable())
         {
             gConsoleUIController.PlayUISFX(SoundEvents::UI_PRESS);
             gConsoleUIController.NavigateToScene(pad, EUIScene_LiveFriends, NULL, EUILayer_Scene,
@@ -903,7 +913,7 @@ void UIScene_MainMenu::handleGainFocus(bool hadFocus)
     m_buttons[5].setVisible(true);
     m_buttons[6].setVisible(true);
 #if LCE_PLATFORM_PC && !LCE_PLATFORM_SWITCH
-    m_buttons[7].setVisible(PcLiveBridge::Enabled());
+    m_buttons[7].setVisible(LiveMenuAvailable());
 #elif LCE_PLATFORM_WIIU || LCE_PLATFORM_SWITCH
     m_buttons[7].setVisible(true);
 #else
